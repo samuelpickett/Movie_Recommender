@@ -11,7 +11,9 @@ cd C:\Users\samue\CSE-381\Movie_Recommender
 .\run.ps1 -Gui
 ```
 
-The **Recommendations** tab has optional runtime and US certificate limits. Click **Give recommendations** to show ten unwatched movies. The **Rate Movies** tab searches titles when you press Enter or click **Search**. Select a result, enter any rating from 0.0 to 5.0, and click **Save rating**. You can select a previously rated movie to change its rating. After saving, return to Recommendations and click the button again to refresh the list.
+The **Recommendations** tab has optional Hours, Minutes, and US certificate limits. Leave both runtime boxes blank for any length, or enter a positive limit with 0–59 minutes. Click **Give recommendations** to show ten unwatched movies as poster cards. Each card shows a placeholder poster, title, certificate, genres, and runtime in hours and minutes.
+
+The **Rate Movies** tab initially shows every movie you have rated, highest personal rating first. Use **Sort by your rating** to switch between highest and lowest first. Movies with equal personal ratings have a stable title order. Search the full catalog by pressing Enter or clicking the magnifying glass; clearing the search restores your rated movies. Choose a card to open its rating popup. Enter any rating from 0.0 to 5.0 and click **Save rating** to add or change it. A rated movie also has **Delete rating**, followed by a confirmation. Successful changes close the popup, update the gallery, and briefly show **Success**; a failed write leaves the popup open with an error and keeps the previous rating. Ratings whose movie is missing from the catalog remain listed by ID so you can edit or delete them. Ratings are saved in `data/my_ratings.csv`. After a change, return to Recommendations and click the button again to refresh the list.
 
 ## Run the command line interface
 

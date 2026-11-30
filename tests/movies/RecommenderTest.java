@@ -18,6 +18,7 @@ public final class RecommenderTest {
         breaksTiesByPublicRatingAndVotes();
         offersDiverseStarterMovies();
         persistsPersonalRatings();
+        restoresDeletedRatingAfterWriteFailure();
         retriesInvalidRatingInCli();
         System.out.println("All recommender checks passed.");
     }
@@ -105,6 +106,9 @@ public final class RecommenderTest {
             check(RatingStore.load(file).ratings().get("movie-one") == 4.25, "decimal rating saved exactly");
             ratings.rate("movie-one", 2.0);
             check(RatingStore.load(file).ratings().get("movie-one") == 2.0, "rating save and replacement");
+            check(ratings.delete("movie-one"), "existing rating can be deleted");
+            check(!RatingStore.load(file).ratings().containsKey("movie-one"), "deletion persists");
+            check(!ratings.delete("movie-one"), "deleting an absent rating reports no change");
             ratings.rate("zero", 0.0);
             ratings.rate("five", 5.0);
             for (double invalid : List.of(-0.1, 5.1, Double.NaN, Double.POSITIVE_INFINITY)) {
@@ -118,6 +122,34 @@ public final class RecommenderTest {
         } finally {
             Files.deleteIfExists(file);
             Files.deleteIfExists(directory);
+        }
+    }
+
+    /** Confirms a failed delete leaves the in-memory rating available to retry. */
+    private static void restoresDeletedRatingAfterWriteFailure() throws IOException {
+        Path root = Files.createTempDirectory("movie-delete-");
+        Path folder = root.resolve("ratings-folder");
+        Files.createDirectory(folder);
+        Path file = folder.resolve("ratings.csv");
+        try {
+            RatingStore ratings = RatingStore.load(file);
+            ratings.rate("sample", 4.5);
+            Files.delete(file);
+            Files.delete(folder);
+            Files.createFile(folder);
+            try {
+                ratings.delete("sample");
+                throw new AssertionError("delete unexpectedly saved to a blocked path");
+            } catch (IOException expected) {
+                check(ratings.ratings().get("sample") == 4.5,
+                        "failed deletion restores the in-memory rating");
+            }
+        } finally {
+            if (Files.isDirectory(folder)) {
+                Files.deleteIfExists(file);
+            }
+            Files.deleteIfExists(folder);
+            Files.deleteIfExists(root);
         }
     }
 

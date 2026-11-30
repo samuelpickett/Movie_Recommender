@@ -68,6 +68,21 @@ public final class RatingStore {
         }
     }
 
+    /** Removes a saved rating and restores it in memory if the file write fails. */
+    public boolean delete(String movieId) throws IOException {
+        Double previous = ratings.remove(movieId);
+        if (previous == null) {
+            return false;
+        }
+        try {
+            save();
+        } catch (IOException exception) {
+            ratings.put(movieId, previous);
+            throw exception;
+        }
+        return true;
+    }
+
     /** Returns a snapshot so callers cannot change ratings without saving. */
     public Map<String, Double> ratings() {
         return Map.copyOf(ratings);
