@@ -47,6 +47,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import javax.swing.JViewport;
 import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
@@ -123,6 +124,7 @@ public final class MovieRecommenderPanel extends JLayeredPane {
         tabs.setForeground(TEXT);
         tabs.addTab("Recommendations", buildRecommendationsTab());
         tabs.addTab("Rate movies", buildRatingTab());
+        tabs.addChangeListener(event -> content.repaint());
         content.add(tabs, BorderLayout.CENTER);
         add(content, JLayeredPane.DEFAULT_LAYER);
 
@@ -731,13 +733,16 @@ public final class MovieRecommenderPanel extends JLayeredPane {
         return grid;
     }
 
-    /** Wraps a card grid in a borderless scroller that matches the page background. */
+    /** Clears the viewport on each scroll so tab changes cannot leave poster trails. */
     private static JScrollPane gridScrollPane(JPanel grid) {
-        JPanel topAligned = transparent(new BorderLayout());
+        JPanel topAligned = new JPanel(new BorderLayout());
+        // An opaque view clears old card pixels when the viewport changes position.
+        topAligned.setBackground(BACKGROUND);
         topAligned.add(grid, BorderLayout.NORTH);
         JScrollPane scroll = new JScrollPane(topAligned);
         scroll.setBorder(null);
         scroll.getViewport().setBackground(BACKGROUND);
+        scroll.getViewport().setScrollMode(JViewport.SIMPLE_SCROLL_MODE);
         scroll.getVerticalScrollBar().setUI(new GalleryScrollBarUI());
         scroll.getVerticalScrollBar().setPreferredSize(new Dimension(10, 0));
         scroll.getVerticalScrollBar().setUnitIncrement(24);
@@ -980,12 +985,13 @@ public final class MovieRecommenderPanel extends JLayeredPane {
             canvas.dispose();
         }
 
-        /** Draws the generic film image with the preview's soft gradient and portrait shape. */
+        /** Clips the entire placeholder artwork to its rounded poster, even during resize. */
         private void paintPoster(Graphics2D canvas, int x, int y, int width, int height) {
             RoundRectangle2D.Float shape = new RoundRectangle2D.Float(
                     x, y, width - 1, height - 1, 26, 26);
+            // Intersect with the viewport clip; replacing it lets scrolled posters paint over headers.
             Shape previousClip = canvas.getClip();
-            canvas.setClip(shape);
+            canvas.clip(shape);
             canvas.setPaint(new GradientPaint(x, y, SOFT, x + width, y + height, SURFACE));
             canvas.fill(shape);
             canvas.setPaint(new RadialGradientPaint(
@@ -995,10 +1001,6 @@ public final class MovieRecommenderPanel extends JLayeredPane {
                     new Color[] {new Color(ACCENT.getRed(), ACCENT.getGreen(), ACCENT.getBlue(), 70),
                             new Color(ACCENT.getRed(), ACCENT.getGreen(), ACCENT.getBlue(), 0)}));
             canvas.fill(shape);
-            canvas.setClip(previousClip);
-            canvas.setColor(getModel().isRollover() || hasFocus() ? ACCENT : LINE);
-            canvas.draw(shape);
-
             int centerX = x + width / 2;
             int centerY = y + height / 2 - 11;
             canvas.setColor(new Color(0x83AE99));
@@ -1010,6 +1012,9 @@ public final class MovieRecommenderPanel extends JLayeredPane {
             String caption = "POSTER";
             int captionWidth = canvas.getFontMetrics().stringWidth(caption);
             canvas.drawString(caption, centerX - captionWidth / 2, centerY + 40);
+            canvas.setClip(previousClip);
+            canvas.setColor(getModel().isRollover() || hasFocus() ? ACCENT : LINE);
+            canvas.draw(shape);
         }
     }
 

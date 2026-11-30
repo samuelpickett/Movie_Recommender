@@ -1,12 +1,16 @@
 // This file contains AI-generated code.
 package movies;
 
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Graphics2D;
+import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import javax.imageio.ImageIO;
 import javax.swing.JButton;
@@ -16,6 +20,7 @@ import javax.swing.JPanel;
 import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
 
 /** Exercises the poster gallery and rating popup without opening a window. */
@@ -27,6 +32,7 @@ public final class GuiTest {
         Path managedPath = directory.resolve("managed_ratings.csv");
         Path blockingFile = directory.resolve("blocking-file");
         Path deleteBlocker = directory.resolve("delete-blocker");
+        Path scrolledRatingsPath = directory.resolve("scrolled_ratings.csv");
         try {
             RatingStore ratings = RatingStore.load(ratingsPath);
             MovieCatalog catalog = new MovieCatalog(List.of(
@@ -63,14 +69,75 @@ public final class GuiTest {
             MovieCatalog fullCatalog = MovieCatalog.load(Path.of("data", "movies.csv"));
             RatingStore emptyStore = RatingStore.load(directory.resolve("catalog-smoke.csv"));
             SwingUtilities.invokeAndWait(() -> exerciseFullCatalog(fullCatalog, emptyStore, args));
+
+            List<Movie> scrolledMovies = new ArrayList<>();
+            for (int index = 0; index < 28; index++) {
+                scrolledMovies.add(movie("scroll-" + index, "Scroll Movie " + index,
+                        "PG", "Drama", 7.0, 90));
+            }
+            RatingStore scrolledRatings = RatingStore.load(scrolledRatingsPath);
+            for (int index = 0; index < 12; index++) {
+                scrolledRatings.rate("scroll-" + index, 4.0);
+            }
+            MovieCatalog scrolledCatalog = new MovieCatalog(scrolledMovies);
+            SwingUtilities.invokeAndWait(() -> exerciseScrolledTabs(scrolledCatalog, scrolledRatings));
             System.out.println("All GUI checks passed.");
         } finally {
             Files.deleteIfExists(blockingFile);
             Files.deleteIfExists(deleteBlocker);
             Files.deleteIfExists(ratingsPath);
             Files.deleteIfExists(managedPath);
+            Files.deleteIfExists(scrolledRatingsPath);
             Files.deleteIfExists(directory);
         }
+    }
+
+    /** Recreates partially visible cards while switching between both scrolled tabs. */
+    private static void exerciseScrolledTabs(MovieCatalog catalog, RatingStore ratings) {
+        MovieRecommenderPanel panel = new MovieRecommenderPanel(catalog, ratings);
+        JTabbedPane tabs = find(panel, "movieTabs", JTabbedPane.class);
+        find(panel, "giveRecommendations", JButton.class).doClick();
+        panel.setSize(panel.getPreferredSize());
+        layoutChildren(panel);
+
+        JPanel recommendations = find(panel, "recommendationResults", JPanel.class);
+        JViewport recommendationViewport = (JViewport) SwingUtilities.getAncestorOfClass(
+                JViewport.class, recommendations);
+        recommendationViewport.setViewPosition(new Point(0, 180));
+        tabs.setSelectedIndex(1);
+        layoutChildren(panel);
+
+        JPanel rated = find(panel, "searchResults", JPanel.class);
+        JViewport ratedViewport = (JViewport) SwingUtilities.getAncestorOfClass(JViewport.class, rated);
+        ratedViewport.setViewPosition(new Point(0, 180));
+        tabs.setSelectedIndex(0);
+        layoutChildren(panel);
+        checkCardViewportClipping((JButton) recommendations.getComponent(0));
+        tabs.setSelectedIndex(1);
+        layoutChildren(panel);
+        checkCardViewportClipping((JButton) rated.getComponent(0));
+    }
+
+    /** Ensures a partially hidden poster never paints above its viewport. */
+    private static void checkCardViewportClipping(JButton card) {
+        JViewport viewport = (JViewport) SwingUtilities.getAncestorOfClass(JViewport.class, card);
+        Rectangle visible = SwingUtilities.convertRectangle(viewport,
+                new Rectangle(0, 0, viewport.getWidth(), viewport.getHeight()), card);
+        BufferedImage image = new BufferedImage(card.getWidth(), card.getHeight(), BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = image.createGraphics();
+        try {
+            graphics.setColor(Color.MAGENTA);
+            graphics.fillRect(0, 0, image.getWidth(), image.getHeight());
+            // Swing supplies the viewport clip; poster painting must preserve it.
+            graphics.clip(visible);
+            card.printAll(graphics);
+        } finally {
+            graphics.dispose();
+        }
+        check((image.getRGB(100, 50) & 0xFFFFFF) == 0xFF00FF,
+                "offscreen part of a scrolled card stays clipped after switching tabs");
+        check((image.getRGB(100, 220) & 0xFFFFFF) != 0xFF00FF,
+                "visible part of a scrolled card still paints");
     }
 
     /** Checks rated sorting, edits, confirmed deletion, missing IDs, and search recovery. */
@@ -184,6 +251,9 @@ public final class GuiTest {
         search.setText("Sample");
         search.postActionEvent();
         check(matches.getComponentCount() == 1, "Enter searches movie titles");
+        panel.setSize(panel.getPreferredSize());
+        layoutChildren(panel);
+        checkPosterClipping((JButton) matches.getComponent(0));
         ((JButton) matches.getComponent(0)).doClick();
         JPanel overlay = find(panel, "ratingOverlay", JPanel.class);
         check(overlay.isVisible(), "clicking a card opens the rating popup");
@@ -254,6 +324,25 @@ public final class GuiTest {
             tabs.setSelectedIndex(1);
             renderPreview(panel, tabs, 1, Path.of(args[1]));
         }
+    }
+
+    /** Checks that the placeholder icon cannot spill below a temporarily short poster. */
+    private static void checkPosterClipping(JButton card) {
+        card.setSize(210, 100);
+        BufferedImage image = new BufferedImage(210, 100, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = image.createGraphics();
+        try {
+            graphics.setColor(Color.MAGENTA);
+            graphics.fillRect(0, 0, image.getWidth(), image.getHeight());
+            card.printAll(graphics);
+        } finally {
+            graphics.dispose();
+        }
+        // At this short height, the poster ends above y=14; an unclipped icon reaches this pixel.
+        Color outsidePoster = new Color(image.getRGB(95, 14));
+        check(outsidePoster.getRed() < 100 && outsidePoster.getGreen() < 110
+                        && outsidePoster.getBlue() < 100,
+                "poster icon stays inside its card during a short layout frame");
     }
 
     /** Confirms a real file write error keeps the rating editor open. */
