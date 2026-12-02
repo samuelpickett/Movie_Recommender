@@ -1,3 +1,6 @@
 out/
+.env
 data/my_ratings.csv
+data/poster-cache/
+data/poster-matches.properties
 /src/movies/oracleJdk-*/

@@ -15,6 +15,7 @@ import java.awt.FontMetrics;
 import java.awt.GradientPaint;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Image;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.Point;
@@ -27,11 +28,13 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Point2D;
 import java.awt.geom.RoundRectangle2D;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.nio.file.Path;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.AbstractAction;
@@ -39,10 +42,12 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
+import javax.swing.ImageIcon;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JLayeredPane;
 import javax.swing.JPanel;
+import javax.swing.JOptionPane;
 import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
@@ -52,6 +57,7 @@ import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
+import javax.imageio.ImageIO;
 import javax.swing.plaf.basic.BasicScrollBarUI;
 import javax.swing.plaf.basic.BasicTabbedPaneUI;
 
@@ -69,6 +75,7 @@ public final class MovieRecommenderPanel extends JLayeredPane {
     private final MovieCatalog catalog;
     private final RatingStore ratingStore;
     private final Recommender recommender;
+    private final PosterService posterService;
     private final JPanel content = new JPanel(new BorderLayout(0, 10));
     private final JPanel recommendationGrid = createGrid("recommendationResults");
     private final JPanel searchGrid = createGrid("searchResults");
@@ -107,9 +114,15 @@ public final class MovieRecommenderPanel extends JLayeredPane {
 
     /** Connects the existing catalog and rating store to the card-based interface. */
     public MovieRecommenderPanel(MovieCatalog catalog, RatingStore ratingStore) {
+        this(catalog, ratingStore, new PosterService(Path.of("data"), ""));
+    }
+
+    /** Shares one background poster loader across both movie galleries. */
+    MovieRecommenderPanel(MovieCatalog catalog, RatingStore ratingStore, PosterService posterService) {
         this.catalog = catalog;
         this.ratingStore = ratingStore;
         this.recommender = new Recommender(catalog);
+        this.posterService = posterService;
         setPreferredSize(new Dimension(1024, 740));
         setBackground(BACKGROUND);
 
@@ -180,7 +193,7 @@ public final class MovieRecommenderPanel extends JLayeredPane {
         ratingOverlay.setBounds(0, 0, getWidth(), getHeight());
     }
 
-    /** Adds the movie brand and the temporary success message. */
+    /** Adds the movie brand, poster credits, and temporary success message. */
     private JPanel buildHeader() {
         JPanel header = transparent(new BorderLayout());
         JPanel brand = transparent(new FlowLayout(FlowLayout.LEFT, 9, 0));
@@ -202,8 +215,43 @@ public final class MovieRecommenderPanel extends JLayeredPane {
         toastSpace.setPreferredSize(new Dimension(125, 38));
         successToast.setName("successToast");
         toastSpace.add(successToast);
-        header.add(toastSpace, BorderLayout.EAST);
+        JButton credits = new RoundedButton("Credits", false);
+        credits.setName("posterCredits");
+        credits.setPreferredSize(new Dimension(82, 34));
+        credits.setToolTipText("Poster setup and credits");
+        credits.addActionListener(event -> showCredits());
+        JPanel right = transparent(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        right.add(credits);
+        right.add(toastSpace);
+        header.add(right, BorderLayout.EAST);
         return header;
+    }
+
+    /** Displays TMDB's approved logo and required poster attribution. */
+    private void showCredits() {
+        JPanel credits = new JPanel(new BorderLayout(0, 12));
+        try {
+            BufferedImage logo = ImageIO.read(Path.of("assets", "tmdb-logo.png").toFile());
+            if (logo != null) {
+                JLabel logoLabel = new JLabel(new ImageIcon(
+                        logo.getScaledInstance(110, 79, Image.SCALE_SMOOTH)));
+                credits.add(logoLabel, BorderLayout.NORTH);
+            }
+        } catch (IOException ignored) {
+            // The notice remains readable if an installed copy lacks the logo asset.
+        }
+        JTextArea notice = new JTextArea("Posters provided by TMDB.\n"
+                + "This product uses the TMDB API but is not endorsed or certified by TMDB.\n"
+                + "https://www.themoviedb.org"
+                + (posterService.hasAccessToken() ? "" : "\n\nTo download posters, add "
+                + "TMDB_READ_ACCESS_TOKEN to .env or set it in PowerShell, then restart."));
+        notice.setEditable(false);
+        notice.setLineWrap(true);
+        notice.setWrapStyleWord(true);
+        notice.setBackground(credits.getBackground());
+        notice.setPreferredSize(new Dimension(340, posterService.hasAccessToken() ? 80 : 140));
+        credits.add(notice, BorderLayout.CENTER);
+        JOptionPane.showMessageDialog(this, credits, "Credits", JOptionPane.PLAIN_MESSAGE);
     }
 
     /** Creates the recommended movie grid and its optional runtime and age limits. */
@@ -530,7 +578,7 @@ public final class MovieRecommenderPanel extends JLayeredPane {
                     card.addActionListener(event -> openMissingRating(entry.getKey()));
                     searchGrid.add(card);
                 } else {
-                    MovieCard card = new MovieCard(movie, entry.getValue(), true);
+                    MovieCard card = new MovieCard(movie, entry.getValue(), true, posterService);
                     card.addActionListener(event -> openRating(movie));
                     searchGrid.add(card);
                 }
@@ -543,7 +591,7 @@ public final class MovieRecommenderPanel extends JLayeredPane {
             ratingSortGroup.setVisible(false);
             List<Movie> matches = catalog.search(activeSearchQuery, 20);
             for (Movie movie : matches) {
-                MovieCard card = new MovieCard(movie, ratings.get(movie.id()), true);
+                MovieCard card = new MovieCard(movie, ratings.get(movie.id()), true, posterService);
                 card.addActionListener(event -> openRating(movie));
                 searchGrid.add(card);
             }
@@ -686,7 +734,7 @@ public final class MovieRecommenderPanel extends JLayeredPane {
         recommendationGrid.removeAll();
         for (int index = 0; index < results.size(); index++) {
             Movie movie = results.get(index).movie();
-            MovieCard card = new MovieCard(movie, null, false);
+            MovieCard card = new MovieCard(movie, null, false, posterService);
             card.setName("recommendationCard" + index);
             card.addActionListener(event -> openRating(movie));
             recommendationGrid.add(card);
@@ -905,9 +953,10 @@ public final class MovieRecommenderPanel extends JLayeredPane {
         private final Movie movie;
         private final Double personalRating;
         private final boolean outlined;
+        private BufferedImage poster;
 
         /** Keeps the whole poster card clickable while preserving full metadata for assistive tools. */
-        private MovieCard(Movie movie, Double personalRating, boolean outlined) {
+        private MovieCard(Movie movie, Double personalRating, boolean outlined, PosterService posterService) {
             super(movie.title());
             this.movie = movie;
             this.personalRating = personalRating;
@@ -928,6 +977,10 @@ public final class MovieRecommenderPanel extends JLayeredPane {
             }
             setToolTipText(details);
             getAccessibleContext().setAccessibleName(details);
+            posterService.request(movie, image -> {
+                poster = image;
+                repaint();
+            });
         }
 
         /** Draws the preview's unframed recommendation or framed search-result layout. */
@@ -985,7 +1038,7 @@ public final class MovieRecommenderPanel extends JLayeredPane {
             canvas.dispose();
         }
 
-        /** Clips the entire placeholder artwork to its rounded poster, even during resize. */
+        /** Clips the actual image or placeholder to the rounded poster and viewport. */
         private void paintPoster(Graphics2D canvas, int x, int y, int width, int height) {
             RoundRectangle2D.Float shape = new RoundRectangle2D.Float(
                     x, y, width - 1, height - 1, 26, 26);
@@ -994,6 +1047,33 @@ public final class MovieRecommenderPanel extends JLayeredPane {
             canvas.clip(shape);
             canvas.setPaint(new GradientPaint(x, y, SOFT, x + width, y + height, SURFACE));
             canvas.fill(shape);
+            if (poster != null) {
+                // Fill the card without stretching the movie's original artwork.
+                double sourceWidth = poster.getWidth();
+                double sourceHeight = poster.getHeight();
+                double sourceAspect = sourceWidth / sourceHeight;
+                double targetAspect = (double) width / height;
+                int cropWidth = sourceAspect > targetAspect
+                        ? (int) Math.round(sourceHeight * targetAspect) : poster.getWidth();
+                int cropHeight = sourceAspect > targetAspect
+                        ? poster.getHeight() : (int) Math.round(sourceWidth / targetAspect);
+                int sourceX = (poster.getWidth() - cropWidth) / 2;
+                int sourceY = (poster.getHeight() - cropHeight) / 2;
+                canvas.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                        RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                canvas.drawImage(poster, x, y, x + width, y + height,
+                        sourceX, sourceY, sourceX + cropWidth, sourceY + cropHeight, null);
+            } else {
+                paintPlaceholder(canvas, x, y, width, height, shape);
+            }
+            canvas.setClip(previousClip);
+            canvas.setColor(getModel().isRollover() || hasFocus() ? ACCENT : LINE);
+            canvas.draw(shape);
+        }
+
+        /** Draws the existing poster icon when no verified image is ready. */
+        private void paintPlaceholder(Graphics2D canvas, int x, int y, int width, int height,
+                                      RoundRectangle2D.Float shape) {
             canvas.setPaint(new RadialGradientPaint(
                     new Point2D.Float(x + width * .75f, y + height * .2f),
                     width * .65f,
@@ -1012,9 +1092,6 @@ public final class MovieRecommenderPanel extends JLayeredPane {
             String caption = "POSTER";
             int captionWidth = canvas.getFontMetrics().stringWidth(caption);
             canvas.drawString(caption, centerX - captionWidth / 2, centerY + 40);
-            canvas.setClip(previousClip);
-            canvas.setColor(getModel().isRollover() || hasFocus() ? ACCENT : LINE);
-            canvas.draw(shape);
         }
     }
 

@@ -11,9 +11,32 @@ cd C:\Users\samue\CSE-381\Movie_Recommender
 .\run.ps1 -Gui
 ```
 
-The **Recommendations** tab has optional Hours, Minutes, and US certificate limits. Leave both runtime boxes blank for any length, or enter a positive limit with 0–59 minutes. Click **Give recommendations** to show ten unwatched movies as poster cards. Each card shows a placeholder poster, title, certificate, genres, and runtime in hours and minutes.
+The **Recommendations** tab has optional Hours, Minutes, and US certificate limits. Leave both runtime boxes blank for any length, or enter a positive limit with 0–59 minutes. Click **Give recommendations** to show ten unwatched movies as poster cards. Each card shows a movie poster when one has been matched, plus its title, certificate, genres, and runtime in hours and minutes. Movies without a verified poster retain the placeholder.
 
 The **Rate Movies** tab initially shows every movie you have rated, highest personal rating first. Use **Sort by your rating** to switch between highest and lowest first. Movies with equal personal ratings have a stable title order. Search the full catalog by pressing Enter or clicking the magnifying glass; clearing the search restores your rated movies. Choose a card to open its rating popup. Enter any rating from 0.0 to 5.0 and click **Save rating** to add or change it. A rated movie also has **Delete rating**, followed by a confirmation. Successful changes close the popup, update the gallery, and briefly show **Success**; a failed write leaves the popup open with an error and keeps the previous rating. Ratings whose movie is missing from the catalog remain listed by ID so you can edit or delete them. Ratings are saved in `data/my_ratings.csv`. After a change, return to Recommendations and click the button again to refresh the list.
+
+### Movie posters
+
+The desktop app uses [TMDB](https://www.themoviedb.org/) to find posters. [Create a TMDB API credential](https://developer.themoviedb.org/docs/getting-started), then copy the **API Read Access Token** from your TMDB account settings. Put it in a `.env` file in the project folder:
+
+```text
+TMDB_READ_ACCESS_TOKEN=your-token-here
+```
+
+Then run `.\run.ps1 -Gui` from PowerShell. You can also set the token for the current terminal instead:
+
+```powershell
+$env:TMDB_READ_ACCESS_TOKEN = 'your TMDB API Read Access Token'
+.\run.ps1 -Gui
+```
+
+Keep this token private and out of the repository; `.env` is ignored by Git. A terminal environment variable takes precedence over `.env`. The app shows its usual placeholder when the token is absent, a title match is uncertain, TMDB has no poster, or a download fails. A saved poster still appears without a token or internet connection. The **Credits** button shows TMDB's required attribution and setup status.
+
+Poster lookups run in the background. The app searches by title and checks TMDB's director credits before saving a unique match in `data/poster-matches.properties`. Catalog years are not used for poster matching because many source years are incorrect. When several movies share both a title and director, or the director is unavailable, the placeholder remains. Old matches made using the year rule are checked again, and their old image files are removed as new posters are cached.
+
+The image cache is `data/poster-cache/`; it downloads only displayed movies and removes older images when its total reaches 50 MB. Both poster files and matches are ignored by Git. You can remove `data/poster-cache/` to reclaim its space; posters will download again when viewed. If a movie was matched incorrectly, remove its entry from `data/poster-matches.properties` and clear `data/poster-cache/` before restarting the app.
+
+The TMDB logo in `assets/tmdb-logo.svg` comes from [TMDB's official logo](https://www.themoviedb.org/about/logos-attribution); `assets/tmdb-logo.png` is a [PNG rendering of the same logo](https://commons.wikimedia.org/wiki/File:Tmdb.new.logo.svg) for Swing. This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 ## Run the command line interface
 
@@ -44,4 +67,5 @@ The script skips rows missing the title, genre, valid runtime, public rating, or
 - `src/movies`: catalog loading, personal rating storage, scoring, desktop interface, and command line interface
 - `data/movies.csv`: prepared movie catalog
 - `data/my_ratings.csv`: your personal ratings, ignored by Git
+- `data/poster-cache/` and `data/poster-matches.properties`: local poster cache and matches, ignored by Git
 - `tests/movies`: focused checks for CSV parsing, ranking, limits, and saved ratings
