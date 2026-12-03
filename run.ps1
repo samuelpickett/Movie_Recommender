@@ -1,5 +1,5 @@
 # This file contains AI-generated code.
-param([switch]$Gui)
+param([switch]$Gui, [switch]$UpdateCertifications)
 
 $ErrorActionPreference = 'Stop'
 $projectDirectory = $PSScriptRoot
@@ -33,7 +33,10 @@ if ($LASTEXITCODE -ne 0) {
 
 Push-Location $projectDirectory
 try {
-    $entryPoint = if ($Gui) { 'movies.GuiMain' } else { 'movies.Main' }
+    if ($Gui -and $UpdateCertifications) {
+        throw 'Choose either -Gui or -UpdateCertifications.'
+    }
+    $entryPoint = if ($UpdateCertifications) { 'movies.EnrichCatalog' } elseif ($Gui) { 'movies.GuiMain' } else { 'movies.Main' }
     & $javaPath '-Dstdout.encoding=UTF-8' '-Dstderr.encoding=UTF-8' -cp $outputDirectory $entryPoint @args
 } finally {
     Pop-Location

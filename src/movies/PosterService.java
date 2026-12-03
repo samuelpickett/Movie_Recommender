@@ -31,7 +31,7 @@ import java.util.function.Consumer;
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 
-/** Finds TMDB posters without blocking Swing and bounds their local image cache. */
+/** Matches TMDB movies, fetches posters and US certifications, and bounds image storage. */
 public final class PosterService {
     static final long MAX_CACHE_BYTES = 50L * 1024 * 1024;
     private static final String MATCH_VERSION = "director-v2";
@@ -94,6 +94,55 @@ public final class PosterService {
         return !accessToken.isEmpty();
     }
 
+    /** Reuses a verified identity or searches by title and director without requiring a poster. */
+    PosterMatch findMatch(Movie movie) throws IOException, InterruptedException {
+        PosterMatch saved = savedMatch(movie.id());
+        return saved == null ? search(movie) : saved;
+    }
+
+    /** Gets the preferred US certification from a matched movie's release records. */
+    Certification fetchUsCertification(String tmdbId) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder(creditsUri.resolve(tmdbId + "/release_dates"))
+                .timeout(Duration.ofSeconds(12))
+                .header("Authorization", "Bearer " + accessToken).GET().build();
+        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() != 200) {
+            throw new IOException("TMDB release dates request failed: " + response.statusCode());
+        }
+        return selectUsCertification(new JsonReader(response.body()).readValue());
+    }
+
+    /** Uses theatrical, limited theatrical, digital, then physical US entries. */
+    static Certification selectUsCertification(Object parsed) {
+        if (!(parsed instanceof Map<?, ?> root) || !(root.get("results") instanceof List<?> results)) {
+            return new Certification("", UsCertificationStore.Status.NO_US_RATING);
+        }
+        for (int type : new int[] {3, 2, 4, 5}) {
+            java.util.Set<String> ratings = new java.util.HashSet<>();
+            for (Object result : results) {
+                if (!(result instanceof Map<?, ?> region) || !"US".equals(region.get("iso_3166_1"))
+                        || !(region.get("release_dates") instanceof List<?> releases)) {
+                    continue;
+                }
+                for (Object release : releases) {
+                    if (release instanceof Map<?, ?> entry && entry.get("type") instanceof Number releaseType
+                            && releaseType.intValue() == type
+                            && entry.get("certification") instanceof String rating
+                            && UsCertificationStore.isUsRating(rating)) {
+                        ratings.add(rating);
+                    }
+                }
+            }
+            if (ratings.size() > 1) {
+                return new Certification("", UsCertificationStore.Status.CONFLICT);
+            }
+            if (ratings.size() == 1) {
+                return new Certification(ratings.iterator().next(), UsCertificationStore.Status.VERIFIED);
+            }
+        }
+        return new Certification("", UsCertificationStore.Status.NO_US_RATING);
+    }
+
     /** Uses the local image first, then a saved match, then a conservative title search. */
     private BufferedImage load(Movie movie) {
         Path imagePath = cacheDirectory.resolve(fileName(movie.id()));
@@ -121,6 +170,9 @@ public final class PosterService {
                 } catch (IOException ignored) {
                     // A read-only match directory must not hide a successfully found poster.
                 }
+            }
+            if (match.posterPath().isEmpty()) {
+                return null;
             }
             byte[] bytes = fetchImage(match.posterPath());
             if (bytes.length > maximumCacheBytes) {
@@ -163,7 +215,8 @@ public final class PosterService {
         }
         String[] fields = value.split("\\|", 3);
         if (fields.length != 3 || !MATCH_VERSION.equals(fields[0])
-                || !fields[1].matches("\\d+") || !validPosterPath(fields[2])) {
+                || !fields[1].matches("\\d+")
+                || (!fields[2].isEmpty() && !validPosterPath(fields[2]))) {
             return null;
         }
         return new PosterMatch(fields[1], fields[2]);
@@ -195,7 +248,7 @@ public final class PosterService {
                 .header("Authorization", "Bearer " + accessToken).GET().build();
         HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
         if (response.statusCode() != 200) {
-            return null;
+            throw new IOException("TMDB movie search failed: " + response.statusCode());
         }
         Object parsed = new JsonReader(response.body()).readValue();
         if (!(parsed instanceof Map<?, ?> root) || !(root.get("results") instanceof List<?> results)) {
@@ -203,10 +256,11 @@ public final class PosterService {
         }
         List<PosterMatch> titleMatches = new ArrayList<>();
         for (Object result : results) {
-            if (!(result instanceof Map<?, ?> item) || !(item.get("id") instanceof Number id)
-                    || !(item.get("poster_path") instanceof String path) || !validPosterPath(path)) {
+            if (!(result instanceof Map<?, ?> item) || !(item.get("id") instanceof Number id)) {
                 continue;
             }
+            String path = item.get("poster_path") instanceof String posterPath
+                    && validPosterPath(posterPath) ? posterPath : "";
             String title = item.get("title") instanceof String value ? value : "";
             String original = item.get("original_title") instanceof String value ? value : "";
             PosterMatch match = new PosterMatch(id.toString(), path);
@@ -340,7 +394,10 @@ public final class PosterService {
         }
     }
 
-    private record PosterMatch(String tmdbId, String posterPath) {
+    record PosterMatch(String tmdbId, String posterPath) {
+    }
+
+    record Certification(String rating, UsCertificationStore.Status status) {
     }
 
     /** Parses the small set of standard JSON values in TMDB search responses. */

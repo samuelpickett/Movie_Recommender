@@ -36,6 +36,18 @@ Poster lookups run in the background. The app searches by title and checks TMDB'
 
 The image cache is `data/poster-cache/`; it downloads only displayed movies and removes older images when its total reaches 50 MB. Both poster files and matches are ignored by Git. You can remove `data/poster-cache/` to reclaim its space; posters will download again when viewed. If a movie was matched incorrectly, remove its entry from `data/poster-matches.properties` and clear `data/poster-cache/` before restarting the app.
 
+### Update US age ratings
+
+Run the catalog-wide TMDB update before opening the desktop or command line app:
+
+```powershell
+.\run.ps1 -UpdateCertifications
+```
+
+The update searches by title and director even if a movie has no poster. It checks US release certifications in this order: theatrical, limited theatrical, digital, then physical. A blank or unsupported rating is skipped; conflicting ratings at the same priority stay unresolved. The update writes `data/us_certifications.csv` in small checkpoints and resumes from that file when run again. Temporary API failures are retried on the next run. The original `data/movies.csv` remains intact.
+
+When the app next starts, a verified US rating replaces the original certificate for display and age filtering. Movies without a verified US rating keep their original certificate and current filter behavior. TMDB reports these certifications from its release data; they are not a direct feed from the ratings board.
+
 The TMDB logo in `assets/tmdb-logo.svg` comes from [TMDB's official logo](https://www.themoviedb.org/about/logos-attribution); `assets/tmdb-logo.png` is a [PNG rendering of the same logo](https://commons.wikimedia.org/wiki/File:Tmdb.new.logo.svg) for Swing. This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 ## Run the command line interface
@@ -67,5 +79,6 @@ The script skips rows missing the title, genre, valid runtime, public rating, or
 - `src/movies`: catalog loading, personal rating storage, scoring, desktop interface, and command line interface
 - `data/movies.csv`: prepared movie catalog
 - `data/my_ratings.csv`: your personal ratings, ignored by Git
+- `data/us_certifications.csv`: resumable TMDB US rating updates keyed by catalog movie ID
 - `data/poster-cache/` and `data/poster-matches.properties`: local poster cache and matches, ignored by Git
 - `tests/movies`: focused checks for CSV parsing, ranking, limits, and saved ratings

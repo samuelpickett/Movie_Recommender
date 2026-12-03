@@ -1,4 +1,4 @@
-// AI-generated code
+// This file contains AI-generated code.
 package movies;
 
 import java.io.IOException;
@@ -34,6 +34,8 @@ public final class MovieCatalog {
         if (rows.isEmpty() || !rows.get(0).equals(HEADER)) {
             throw new IOException("Unexpected catalog header in " + path);
         }
+        Map<String, String> usRatings = UsCertificationStore.load(
+                path.resolveSibling("us_certifications.csv")).verifiedRatings();
         List<Movie> movies = new ArrayList<>();
         for (int index = 1; index < rows.size(); index++) {
             List<String> row = rows.get(index);
@@ -42,7 +44,8 @@ public final class MovieCatalog {
                     throw new IllegalArgumentException("Expected " + HEADER.size() + " columns");
                 }
                 List<String> genres = List.of(row.get(6).split("\\|"));
-                movies.add(new Movie(row.get(0), row.get(1), row.get(2), row.get(3), row.get(4),
+                String certificate = usRatings.getOrDefault(row.get(0), row.get(4));
+                movies.add(new Movie(row.get(0), row.get(1), row.get(2), row.get(3), certificate,
                         Integer.parseInt(row.get(5)), genres, Double.parseDouble(row.get(7)),
                         Long.parseLong(row.get(8))));
             } catch (IllegalArgumentException exception) {

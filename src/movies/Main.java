@@ -2,6 +2,7 @@
 package movies;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -33,6 +34,10 @@ public final class Main {
             MovieCatalog catalog = MovieCatalog.load(catalogPath);
             RatingStore ratings = RatingStore.load(ratingsPath);
             System.out.printf("Loaded %,d movies. Your ratings: %,d.%n", catalog.movies().size(), ratings.ratings().size());
+            if (Files.isRegularFile(catalogPath.resolveSibling("us_certifications.csv"))) {
+                System.out.println("US ratings supplied by TMDB. This product uses the TMDB API "
+                        + "but is not endorsed or certified by TMDB.");
+            }
             new Main(catalog, ratings, new Scanner(System.in)).run();
         } catch (IOException | IllegalArgumentException exception) {
             System.err.println("Could not start: " + exception.getMessage());
