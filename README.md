@@ -1,90 +1,65 @@
-# Movie recommender
+# Movie Recommender
 
-A personal Java movie recommender with a desktop interface and a command line interface. Both learn genre preferences from movies you rate. The catalog is stored in CSV, and your ratings are saved separately in `data/my_ratings.csv`.
+A personal Java application that recommends movies you have not rated yet. It learns your genre preferences from your 0–5 star ratings; ties use the catalog's public IMDb rating, then vote count. A desktop interface and a command line interface share a CSV movie catalog and your saved ratings. The catalog comes from the IMDb Movies Dataset linked below.
 
-## Run the desktop interface
+## Instructions for Build and Use
 
-Requires a Java 17 or newer JDK. From PowerShell:
+Steps to build and/or run the software:
 
-```powershell
-cd C:\Users\samue\CSE-381\Movie_Recommender
-.\run.ps1 -Gui
-```
+1. Install a Java 17 or newer JDK and PowerShell, then open PowerShell in the `Movie_Recommender` folder.
+2. To download posters or refresh US age ratings, add your TMDB API Read Access Token to a `.env` file in this folder. This step is optional for running the app.
+3. Run `.\run.ps1 -Gui`. The script compiles the Java source and opens the desktop interface.
 
-The **Recommendations** tab has optional Hours, Minutes, and US certificate limits. Leave both runtime boxes blank for any length, or enter a positive limit with 0–59 minutes. Click **Give recommendations** to show ten unwatched movies as poster cards. Each card shows a movie poster when one has been matched, plus its title, certificate, genres, and runtime in hours and minutes. Movies without a verified poster retain the placeholder.
-
-The **Rate Movies** tab initially shows every movie you have rated, highest personal rating first. Use **Sort by your rating** to switch between highest and lowest first. Movies with equal personal ratings have a stable title order. Search the full catalog by pressing Enter or clicking the magnifying glass; clearing the search restores your rated movies. Choose a card to open its rating popup. Enter any rating from 0.0 to 5.0 and click **Save rating** to add or change it. A rated movie also has **Delete rating**, followed by a confirmation. Successful changes close the popup, update the gallery, and briefly show **Success**; a failed write leaves the popup open with an error and keeps the previous rating. Ratings whose movie is missing from the catalog remain listed by ID so you can edit or delete them. Ratings are saved in `data/my_ratings.csv`. After a change, return to Recommendations and click the button again to refresh the list.
-
-### Movie posters
-
-The desktop app uses [TMDB](https://www.themoviedb.org/) to find posters. [Create a TMDB API credential](https://developer.themoviedb.org/docs/getting-started), then copy the **API Read Access Token** from your TMDB account settings. Put it in a `.env` file in the project folder:
+The optional `.env` file contains:
 
 ```text
 TMDB_READ_ACCESS_TOKEN=your-token-here
 ```
 
-Then run `.\run.ps1 -Gui` from PowerShell. You can also set the token for the current terminal instead:
+Keep the token private; `.env` is ignored by Git. A `TMDB_READ_ACCESS_TOKEN` environment variable takes precedence over the file. Saved posters remain available offline, and the app shows **Poster unavailable** when it cannot load an image. Poster files are downloaded as needed and kept in a cache capped at 50 MB.
+
+Other commands from the project folder:
 
 ```powershell
-$env:TMDB_READ_ACCESS_TOKEN = 'your TMDB API Read Access Token'
-.\run.ps1 -Gui
+.\run.ps1                                              # Command line interface
+.\run.ps1 -UpdateCertifications                        # Check catalog movies for US ratings
+.\run.ps1 -UpdateCertifications -RetryUnmatched        # Recheck previously unmatched movies
 ```
 
-Keep this token private and out of the repository; `.env` is ignored by Git. A terminal environment variable takes precedence over `.env`. A card says **Loading poster** while checking for an image and **Poster unavailable** when the token is absent, a title match is uncertain, TMDB has no poster, or a download fails. A saved poster still appears without a token or internet connection. The **Credits** button shows TMDB's required attribution and setup status.
+The included `data/movies.csv` is ready to use. To rebuild it from a downloaded copy of the Kaggle dataset, run `.\prepare-catalog.ps1 -SourceCsv 'C:\path\to\imdb-movies-dataset.csv'`. Rebuilding can change movie IDs when a title, year, or director changes; saved personal ratings are linked to those IDs.
 
-Poster lookups run in the background. The app searches by title and checks TMDB's director credits before saving a unique match in `data/poster-matches.properties`. Catalog years are not used for poster matching because many source years are incorrect. When several movies share both a title and director, the app compares genre and runtime; it accepts a match only when one candidate agrees on animation, shares a genre, and is within ten minutes of the catalog runtime. Remaining ambiguous movies keep the placeholder. Old matches made using the year rule are checked again, and their old image files are removed as new posters are cached.
+Instructions for using the software:
 
-The image cache is `data/poster-cache/`; it downloads only displayed movies and removes older images when its total reaches 50 MB. Both poster files and matches are ignored by Git. You can remove `data/poster-cache/` to reclaim its space; posters will download again when viewed. If a movie was matched incorrectly, remove its entry from `data/poster-matches.properties` and clear `data/poster-cache/` before restarting the app.
+1. On **Recommendations**, optionally set a maximum runtime and US age rating, then select **Give recommendations**. The app shows up to ten movies you have not rated. Leave both runtime boxes blank for any length; the minutes box accepts 0–59. An age limit includes only movies labeled G, PG, PG-13, R, or NC-17 at or below that limit.
+2. On **Rate movies**, a blank search shows your rated movies. Sort them by your rating, or search the catalog by pressing Enter or selecting the magnifying glass. Select a movie card to add or change a rating from 0 to 5, including decimals. To remove a saved rating, select **Delete rating** and confirm.
+3. After changing a rating, return to **Recommendations** and select **Give recommendations** again to refresh the list. A successful save or deletion closes the popup and briefly shows **Success**; a failed write leaves the popup open with an error. The command line interface offers the same basic search, rating, and recommendation actions through a menu.
 
-### Update US age ratings
+Personal ratings are stored in `data/my_ratings.csv` and ignored by Git. Verified US ratings are stored separately in `data/us_certifications.csv`; they replace the catalog certificate for display and age filtering. If no verified US rating is available, the original certificate remains. Some catalog years are inaccurate, so poster matching relies on title and director, then genre and runtime when more than one candidate remains. Uncertain matches retain the poster placeholder.
 
-Run the catalog-wide TMDB update before opening the desktop or command line app:
+## Development Environment
 
-```powershell
-.\run.ps1 -UpdateCertifications
-```
+To recreate the development environment, you need the following software and/or libraries with the specified versions:
 
-After a matching improvement, retry previously unmatched movies without rechecking verified ratings:
+* Java Development Kit 21.0.10 was used for development. The scripts compile for Java 17, so a JDK version 17 or newer is required.
+* PowerShell 7.6.9 was used to run the build and catalog scripts.
+* Java Swing is included with the JDK; no third-party Java libraries are required.
+* TMDB API v3 and a Read Access Token are optional for downloading posters and updating US ratings.
 
-```powershell
-.\run.ps1 -UpdateCertifications -RetryUnmatched
-```
+## Useful Websites to Learn More
 
-The update searches by title and director even if a movie has no poster, and uses genre and runtime to resolve duplicate candidates. It checks US release certifications in this order: theatrical, limited theatrical, digital, then physical. A blank or unsupported rating is skipped; conflicting ratings at the same priority stay unresolved. The update writes `data/us_certifications.csv` in small checkpoints and resumes from that file when run again. Temporary API failures are retried on the next run. The original `data/movies.csv` remains intact.
+I found these websites useful in developing this software:
 
-When the app next starts, a verified US rating replaces the original certificate for display and age filtering. Movies without a verified US rating keep their original certificate and current filter behavior. TMDB reports these certifications from its release data; they are not a direct feed from the ratings board.
+* [IMDb Movies Dataset on Kaggle](https://www.kaggle.com/datasets/amanbarthwal/imdb-movies-data)
+* [TMDB API Getting Started](https://developer.themoviedb.org/docs/getting-started)
+* [Java 17 Swing API documentation](https://docs.oracle.com/en/java/javase/17/docs/api/java.desktop/javax/swing/package-summary.html)
+* [MPA Film Ratings search](https://www.filmratings.com/)
 
-The TMDB logo in `assets/tmdb-logo.svg` comes from [TMDB's official logo](https://www.themoviedb.org/about/logos-attribution); `assets/tmdb-logo.png` is a [PNG rendering of the same logo](https://commons.wikimedia.org/wiki/File:Tmdb.new.logo.svg) for Swing. This product uses the TMDB API but is not endorsed or certified by TMDB.
+This product uses the TMDB API but is not endorsed or certified by TMDB. The app's **Credits** button shows its attribution. The TMDB logo assets come from [TMDB's logo page](https://www.themoviedb.org/about/logos-attribution) and a [PNG rendering on Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Tmdb.new.logo.svg).
 
-## Run the command line interface
+## Future Work
 
-```powershell
-.\run.ps1
-```
+The following items I plan to fix, improve, and/or add to this project in the future:
 
-The script compiles the source and opens a menu to find and rate movies, request ten recommendations, or view your ratings. Type part of a movie title to find it. Your ratings can be any number from 0.0 to 5.0, including decimals. An invalid rating prompts you to try again. Rating a movie again replaces your earlier rating.
-
-When requesting recommendations, press Enter to skip either optional limit. With no age limit, movies with unknown or non-US certificates remain eligible. With a US certificate limit, only G, PG, PG-13, R, and NC-17 certificates at or below that limit are eligible. Movies already rated are excluded.
-
-The personal score combines your genre preferences. A 3-star rating is neutral; higher ratings raise the scores of shared genres, and lower ratings reduce them. Two neutral observations smooth each genre so one rating has limited influence. Matching several genres helps more than matching one. Ties use the catalog's public IMDb rating, then vote count, title, and ID. With no personal ratings, the program shows a varied starter list of publicly well-rated movies.
-
-## Catalog
-
-`data/movies.csv` is a compact catalog derived from [Aman Barthwal's IMDb Movies Data on Kaggle](https://www.kaggle.com/datasets/amanbarthwal/imdb-movies-data). It retains title, source year, director, certificate, runtime, genres, public rating, and votes. Some source years are visibly inconsistent with the movie titles, so the interface displays the director instead of the year. The supplied source does not include IMDb or TMDB IDs. The preparation script assigns stable IDs based on title, year, and director; it rejects duplicate identities. If any of those three fields changes in a later source version, the movie's ID changes and its saved personal rating will need to be matched again.
-
-To rebuild the catalog from a downloaded copy of the source CSV:
-
-```powershell
-.\prepare-catalog.ps1 -SourceCsv 'C:\path\to\imdb-movies-dataset.csv'
-```
-
-The script skips rows missing the title, genre, valid runtime, public rating, or vote count. The original certificate is retained without guessing a US equivalent. This catalog is a snapshot; it does not fetch live movie data.
-
-## Project layout
-
-- `src/movies`: catalog loading, personal rating storage, scoring, desktop interface, and command line interface
-- `data/movies.csv`: prepared movie catalog
-- `data/my_ratings.csv`: your personal ratings, ignored by Git
-- `data/us_certifications.csv`: resumable TMDB US rating updates keyed by catalog movie ID
-- `data/poster-cache/` and `data/poster-matches.properties`: local poster cache and matches, ignored by Git
-- `tests/movies`: focused checks for CSV parsing, ranking, limits, and saved ratings
+* [ ] Improve the movie matching algorithm to get more posters and updated ratings
+* [ ] Find a way to add more movies to the database 
+* [ ] Update it to allow more than one user
