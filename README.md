@@ -30,9 +30,9 @@ $env:TMDB_READ_ACCESS_TOKEN = 'your TMDB API Read Access Token'
 .\run.ps1 -Gui
 ```
 
-Keep this token private and out of the repository; `.env` is ignored by Git. A terminal environment variable takes precedence over `.env`. The app shows its usual placeholder when the token is absent, a title match is uncertain, TMDB has no poster, or a download fails. A saved poster still appears without a token or internet connection. The **Credits** button shows TMDB's required attribution and setup status.
+Keep this token private and out of the repository; `.env` is ignored by Git. A terminal environment variable takes precedence over `.env`. A card says **Loading poster** while checking for an image and **Poster unavailable** when the token is absent, a title match is uncertain, TMDB has no poster, or a download fails. A saved poster still appears without a token or internet connection. The **Credits** button shows TMDB's required attribution and setup status.
 
-Poster lookups run in the background. The app searches by title and checks TMDB's director credits before saving a unique match in `data/poster-matches.properties`. Catalog years are not used for poster matching because many source years are incorrect. When several movies share both a title and director, or the director is unavailable, the placeholder remains. Old matches made using the year rule are checked again, and their old image files are removed as new posters are cached.
+Poster lookups run in the background. The app searches by title and checks TMDB's director credits before saving a unique match in `data/poster-matches.properties`. Catalog years are not used for poster matching because many source years are incorrect. When several movies share both a title and director, the app compares genre and runtime; it accepts a match only when one candidate agrees on animation, shares a genre, and is within ten minutes of the catalog runtime. Remaining ambiguous movies keep the placeholder. Old matches made using the year rule are checked again, and their old image files are removed as new posters are cached.
 
 The image cache is `data/poster-cache/`; it downloads only displayed movies and removes older images when its total reaches 50 MB. Both poster files and matches are ignored by Git. You can remove `data/poster-cache/` to reclaim its space; posters will download again when viewed. If a movie was matched incorrectly, remove its entry from `data/poster-matches.properties` and clear `data/poster-cache/` before restarting the app.
 
@@ -44,7 +44,13 @@ Run the catalog-wide TMDB update before opening the desktop or command line app:
 .\run.ps1 -UpdateCertifications
 ```
 
-The update searches by title and director even if a movie has no poster. It checks US release certifications in this order: theatrical, limited theatrical, digital, then physical. A blank or unsupported rating is skipped; conflicting ratings at the same priority stay unresolved. The update writes `data/us_certifications.csv` in small checkpoints and resumes from that file when run again. Temporary API failures are retried on the next run. The original `data/movies.csv` remains intact.
+After a matching improvement, retry previously unmatched movies without rechecking verified ratings:
+
+```powershell
+.\run.ps1 -UpdateCertifications -RetryUnmatched
+```
+
+The update searches by title and director even if a movie has no poster, and uses genre and runtime to resolve duplicate candidates. It checks US release certifications in this order: theatrical, limited theatrical, digital, then physical. A blank or unsupported rating is skipped; conflicting ratings at the same priority stay unresolved. The update writes `data/us_certifications.csv` in small checkpoints and resumes from that file when run again. Temporary API failures are retried on the next run. The original `data/movies.csv` remains intact.
 
 When the app next starts, a verified US rating replaces the original certificate for display and age filtering. Movies without a verified US rating keep their original certificate and current filter behavior. TMDB reports these certifications from its release data; they are not a direct feed from the ratings board.
 

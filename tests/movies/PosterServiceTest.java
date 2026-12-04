@@ -45,6 +45,9 @@ public final class PosterServiceTest {
                     : query.contains("Clone")
                     ? "[{\"id\":3,\"title\":\"Clone\",\"poster_path\":\"/three.png\"},"
                     + "{\"id\":4,\"title\":\"Clone\",\"poster_path\":\"/four.png\"}]"
+                    : query.contains("Dragon")
+                    ? "[{\"id\":5,\"title\":\"Dragon\",\"poster_path\":\"/five.png\"},"
+                    + "{\"id\":6,\"title\":\"Dragon\",\"poster_path\":\"/six.png\"}]"
                     : query.contains("Other")
                     ? "[{\"id\":43,\"title\":\"Other Film\",\"release_date\":\"2024-01-01\",\"poster_path\":\"/other.png\"}]"
                     : "[{\"id\":42,\"title\":\"Sample Movie\",\"release_date\":\"2024-01-01\",\"poster_path\":\"/sample.png\"}]";
@@ -52,8 +55,20 @@ public final class PosterServiceTest {
                     "application/json");
         });
         server.createContext("/movie/", exchange -> {
+            String[] segments = exchange.getRequestURI().getPath().split("/");
+            String id = segments[2];
+            if (segments.length == 3) {
+                String details = switch (id) {
+                    case "5" -> "{\"runtime\":98,\"genres\":[{\"name\":\"Animation\"},"
+                            + "{\"name\":\"Adventure\"}]}";
+                    case "6" -> "{\"runtime\":126,\"genres\":[{\"name\":\"Action\"},"
+                            + "{\"name\":\"Adventure\"}]}";
+                    default -> "{\"runtime\":100,\"genres\":[{\"name\":\"Drama\"}]}";
+                };
+                send(exchange, details.getBytes(StandardCharsets.UTF_8), "application/json");
+                return;
+            }
             credits.incrementAndGet();
-            String id = exchange.getRequestURI().getPath().split("/")[2];
             String director = id.equals("1") ? "Different Director" : "Director";
             String body = "{\"crew\":[{\"job\":\"Director\",\"name\":\"" + director + "\"}]}";
             send(exchange, body.getBytes(StandardCharsets.UTF_8), "application/json");
@@ -97,6 +112,15 @@ public final class PosterServiceTest {
             check(awaitImage(online, movie("clone", "Clone")) == null,
                     "two movies with the same title and director remain ambiguous");
             check(images.get() == 3, "ambiguous title and director do not download a poster");
+
+            Movie animated = movie("dragon", "Dragon", 98, List.of("Animation", "Adventure"));
+            check(awaitImage(online, animated) != null,
+                    "genre and runtime identify the animated movie despite a bad catalog year");
+            check(imagePath.get().endsWith("/five.png"), "animated poster is selected over live action");
+            Movie inconsistent = movie("dragon-inconsistent", "Dragon", 126,
+                    List.of("Animation", "Adventure"));
+            check(awaitImage(online, inconsistent) == null,
+                    "animation and runtime must agree on the same candidate");
 
             check(awaitImage(online, movie("other", "Other Film")) != null,
                     "a second movie receives its own poster");
@@ -191,8 +215,12 @@ public final class PosterServiceTest {
 
     /** Makes a catalog item with a deliberately wrong year for matching. */
     private static Movie movie(String id, String title) {
-        return new Movie(id, title, "1900", "Director", "PG", 100,
-                List.of("Drama"), 7.0, 1000);
+        return movie(id, title, 100, List.of("Drama"));
+    }
+
+    /** Varies runtime and genres while keeping a deliberately unreliable catalog year. */
+    private static Movie movie(String id, String title, int runtime, List<String> genres) {
+        return new Movie(id, title, "1900", "Director", "PG", runtime, genres, 7.0, 1000);
     }
 
     /** Names a failed behavior in a plain assertion. */

@@ -1,5 +1,5 @@
 # This file contains AI-generated code.
-param([switch]$Gui, [switch]$UpdateCertifications)
+param([switch]$Gui, [switch]$UpdateCertifications, [switch]$RetryUnmatched)
 
 $ErrorActionPreference = 'Stop'
 $projectDirectory = $PSScriptRoot
@@ -36,8 +36,15 @@ try {
     if ($Gui -and $UpdateCertifications) {
         throw 'Choose either -Gui or -UpdateCertifications.'
     }
+    if ($RetryUnmatched -and -not $UpdateCertifications) {
+        throw 'Use -RetryUnmatched with -UpdateCertifications.'
+    }
     $entryPoint = if ($UpdateCertifications) { 'movies.EnrichCatalog' } elseif ($Gui) { 'movies.GuiMain' } else { 'movies.Main' }
-    & $javaPath '-Dstdout.encoding=UTF-8' '-Dstderr.encoding=UTF-8' -cp $outputDirectory $entryPoint @args
+    $entryArguments = @($args)
+    if ($RetryUnmatched) {
+        $entryArguments += '--retry-unmatched'
+    }
+    & $javaPath '-Dstdout.encoding=UTF-8' '-Dstderr.encoding=UTF-8' -cp $outputDirectory $entryPoint @entryArguments
 } finally {
     Pop-Location
 }

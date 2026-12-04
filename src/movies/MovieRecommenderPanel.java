@@ -578,7 +578,7 @@ public final class MovieRecommenderPanel extends JLayeredPane {
                     card.addActionListener(event -> openMissingRating(entry.getKey()));
                     searchGrid.add(card);
                 } else {
-                    MovieCard card = new MovieCard(movie, entry.getValue(), true, posterService);
+                    MovieCard card = new MovieCard(movie, entry.getValue(), posterService);
                     card.addActionListener(event -> openRating(movie));
                     searchGrid.add(card);
                 }
@@ -591,7 +591,7 @@ public final class MovieRecommenderPanel extends JLayeredPane {
             ratingSortGroup.setVisible(false);
             List<Movie> matches = catalog.search(activeSearchQuery, 20);
             for (Movie movie : matches) {
-                MovieCard card = new MovieCard(movie, ratings.get(movie.id()), true, posterService);
+                MovieCard card = new MovieCard(movie, ratings.get(movie.id()), posterService);
                 card.addActionListener(event -> openRating(movie));
                 searchGrid.add(card);
             }
@@ -734,7 +734,7 @@ public final class MovieRecommenderPanel extends JLayeredPane {
         recommendationGrid.removeAll();
         for (int index = 0; index < results.size(); index++) {
             Movie movie = results.get(index).movie();
-            MovieCard card = new MovieCard(movie, null, false, posterService);
+            MovieCard card = new MovieCard(movie, null, posterService);
             card.setName("recommendationCard" + index);
             card.addActionListener(event -> openRating(movie));
             recommendationGrid.add(card);
@@ -948,21 +948,20 @@ public final class MovieRecommenderPanel extends JLayeredPane {
         }
     }
 
-    /** Paints a movie as one keyboard-accessible card with the preview's poster proportions. */
+    /** Paints a movie as one keyboard-accessible card with room for a full portrait poster. */
     private static final class MovieCard extends JButton {
         private final Movie movie;
         private final Double personalRating;
-        private final boolean outlined;
         private BufferedImage poster;
+        private boolean posterLookupComplete;
 
-        /** Keeps the whole poster card clickable while preserving full metadata for assistive tools. */
-        private MovieCard(Movie movie, Double personalRating, boolean outlined, PosterService posterService) {
+        /** Keeps the framed poster card clickable with its metadata available to assistive tools. */
+        private MovieCard(Movie movie, Double personalRating, PosterService posterService) {
             super(movie.title());
             this.movie = movie;
             this.personalRating = personalRating;
-            this.outlined = outlined;
             setName("movieCard");
-            setPreferredSize(new Dimension(210, 370));
+            setPreferredSize(new Dimension(210, 430));
             setBorderPainted(false);
             setContentAreaFilled(false);
             setFocusPainted(false);
@@ -979,29 +978,24 @@ public final class MovieRecommenderPanel extends JLayeredPane {
             getAccessibleContext().setAccessibleName(details);
             posterService.request(movie, image -> {
                 poster = image;
+                posterLookupComplete = true;
                 repaint();
             });
         }
 
-        /** Draws the preview's unframed recommendation or framed search-result layout. */
+        /** Draws a portrait poster and its details inside the same rounded frame in both galleries. */
         @Override
         protected void paintComponent(Graphics graphics) {
             Graphics2D canvas = (Graphics2D) graphics.create();
             canvas.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            int inset = outlined ? 8 : 0;
-            if (outlined) {
-                canvas.setColor(SURFACE);
-                canvas.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 32, 32);
-                canvas.setColor(getModel().isRollover() || hasFocus() ? ACCENT : LINE);
-                canvas.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 32, 32);
-            }
+            int inset = 8;
+            canvas.setColor(SURFACE);
+            canvas.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 32, 32);
+            canvas.setColor(getModel().isRollover() || hasFocus() ? ACCENT : LINE);
+            canvas.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 32, 32);
             int posterWidth = getWidth() - inset * 2;
-            int posterHeight = Math.min(Math.round(posterWidth * 7f / 6f), getHeight() - inset - 86);
+            int posterHeight = Math.min(Math.round(posterWidth * 3f / 2f), getHeight() - inset - 86);
             paintPoster(canvas, inset, inset, posterWidth, posterHeight);
-            if (!outlined && hasFocus()) {
-                canvas.setColor(ACCENT);
-                canvas.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 32, 32);
-            }
 
             int textX = inset + 2;
             int textWidth = posterWidth - 4;
@@ -1038,7 +1032,7 @@ public final class MovieRecommenderPanel extends JLayeredPane {
             canvas.dispose();
         }
 
-        /** Clips the actual image or placeholder to the rounded poster and viewport. */
+        /** Fits the whole image within the rounded portrait area and preserves the viewport clip. */
         private void paintPoster(Graphics2D canvas, int x, int y, int width, int height) {
             RoundRectangle2D.Float shape = new RoundRectangle2D.Float(
                     x, y, width - 1, height - 1, 26, 26);
@@ -1048,21 +1042,17 @@ public final class MovieRecommenderPanel extends JLayeredPane {
             canvas.setPaint(new GradientPaint(x, y, SOFT, x + width, y + height, SURFACE));
             canvas.fill(shape);
             if (poster != null) {
-                // Fill the card without stretching the movie's original artwork.
-                double sourceWidth = poster.getWidth();
-                double sourceHeight = poster.getHeight();
-                double sourceAspect = sourceWidth / sourceHeight;
-                double targetAspect = (double) width / height;
-                int cropWidth = sourceAspect > targetAspect
-                        ? (int) Math.round(sourceHeight * targetAspect) : poster.getWidth();
-                int cropHeight = sourceAspect > targetAspect
-                        ? poster.getHeight() : (int) Math.round(sourceWidth / targetAspect);
-                int sourceX = (poster.getWidth() - cropWidth) / 2;
-                int sourceY = (poster.getHeight() - cropHeight) / 2;
+                // Scale to the available area so unusual poster proportions leave margins instead of losing artwork.
+                double scale = Math.min((double) width / poster.getWidth(),
+                        (double) height / poster.getHeight());
+                int imageWidth = Math.min(width, (int) Math.round(poster.getWidth() * scale));
+                int imageHeight = Math.min(height, (int) Math.round(poster.getHeight() * scale));
+                int imageX = x + (width - imageWidth) / 2;
+                int imageY = y + (height - imageHeight) / 2;
                 canvas.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
                         RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-                canvas.drawImage(poster, x, y, x + width, y + height,
-                        sourceX, sourceY, sourceX + cropWidth, sourceY + cropHeight, null);
+                canvas.drawImage(poster, imageX, imageY, imageX + imageWidth, imageY + imageHeight,
+                        0, 0, poster.getWidth(), poster.getHeight(), null);
             } else {
                 paintPlaceholder(canvas, x, y, width, height, shape);
             }
@@ -1071,7 +1061,7 @@ public final class MovieRecommenderPanel extends JLayeredPane {
             canvas.draw(shape);
         }
 
-        /** Draws the existing poster icon when no verified image is ready. */
+        /** Labels the placeholder as loading until the image lookup finishes. */
         private void paintPlaceholder(Graphics2D canvas, int x, int y, int width, int height,
                                       RoundRectangle2D.Float shape) {
             canvas.setPaint(new RadialGradientPaint(
@@ -1089,7 +1079,7 @@ public final class MovieRecommenderPanel extends JLayeredPane {
             canvas.drawLine(centerX - 10, centerY - 16, centerX - 10, centerY + 15);
             canvas.drawLine(centerX + 10, centerY - 16, centerX + 10, centerY + 15);
             canvas.setFont(getFont().deriveFont(Font.BOLD, 10f));
-            String caption = "POSTER";
+            String caption = posterLookupComplete ? "POSTER UNAVAILABLE" : "LOADING POSTER";
             int captionWidth = canvas.getFontMetrics().stringWidth(caption);
             canvas.drawString(caption, centerX - captionWidth / 2, centerY + 40);
         }

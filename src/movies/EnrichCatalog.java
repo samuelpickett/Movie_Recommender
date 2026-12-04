@@ -1,4 +1,4 @@
-// AI-generated code
+// This file contains AI-generated code.
 package movies;
 
 import java.io.IOException;
@@ -21,9 +21,17 @@ public final class EnrichCatalog {
     private EnrichCatalog() {
     }
 
-    /** Loads the local token and resumes the catalog-wide TMDB update. */
+    /** Loads the local token and resumes or retries unmatched catalog entries. */
     public static void main(String[] args) {
-        Path catalogPath = args.length > 0 ? Path.of(args[0]) : Path.of("data", "movies.csv");
+        Path catalogPath = Path.of("data", "movies.csv");
+        boolean retryUnmatched = false;
+        for (String argument : args) {
+            if ("--retry-unmatched".equals(argument)) {
+                retryUnmatched = true;
+            } else {
+                catalogPath = Path.of(argument);
+            }
+        }
         String token = GuiMain.readPosterToken(Path.of(".env"),
                 System.getenv("TMDB_READ_ACCESS_TOKEN"));
         if (token.isBlank()) {
@@ -35,7 +43,7 @@ public final class EnrichCatalog {
             Path outputPath = catalogPath.resolveSibling("us_certifications.csv");
             UsCertificationStore store = UsCertificationStore.load(outputPath);
             PosterService tmdb = new PosterService(catalogPath.toAbsolutePath().getParent(), token);
-            update(catalog.movies(), store, tmdb, System.out);
+            update(catalog.movies(), store, tmdb, System.out, retryUnmatched);
         } catch (IOException | InterruptedException exception) {
             if (exception instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
@@ -45,10 +53,20 @@ public final class EnrichCatalog {
         }
     }
 
-    /** Processes all remaining movies with sixteen bounded requests in flight. */
+    /** Processes previously unchecked movies while preserving saved results. */
     static void update(List<Movie> movies, UsCertificationStore store, PosterService tmdb,
                        PrintStream output) throws IOException, InterruptedException {
-        List<Movie> pending = movies.stream().filter(movie -> store.get(movie.id()) == null).toList();
+        update(movies, store, tmdb, output, false);
+    }
+
+    /** Optionally revisits unmatched movies with sixteen bounded requests in flight. */
+    static void update(List<Movie> movies, UsCertificationStore store, PosterService tmdb,
+                       PrintStream output, boolean retryUnmatched) throws IOException, InterruptedException {
+        List<Movie> pending = movies.stream().filter(movie -> {
+            UsCertificationStore.Entry previous = store.get(movie.id());
+            return previous == null || (retryUnmatched
+                    && previous.status() == UsCertificationStore.Status.UNMATCHED);
+        }).toList();
         output.printf("US rating update: %,d already checked; %,d remaining.%n",
                 movies.size() - pending.size(), pending.size());
         if (pending.isEmpty()) {

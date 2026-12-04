@@ -94,7 +94,7 @@ public final class PosterService {
         return !accessToken.isEmpty();
     }
 
-    /** Reuses a verified identity or searches by title and director without requiring a poster. */
+    /** Reuses a verified identity or searches by title, director, genre, and runtime. */
     PosterMatch findMatch(Movie movie) throws IOException, InterruptedException {
         PosterMatch saved = savedMatch(movie.id());
         return saved == null ? search(movie) : saved;
@@ -237,7 +237,7 @@ public final class PosterService {
         }
     }
 
-    /** Searches titles, then accepts a unique candidate credited to the catalog director. */
+    /** Searches titles and directors, using genre and runtime only to resolve duplicates. */
     private PosterMatch search(Movie movie) throws IOException, InterruptedException {
         if (movie.director().isBlank()) {
             return null;
@@ -269,7 +269,43 @@ public final class PosterService {
             }
         }
         List<PosterMatch> directorMatches = matchesByDirector(titleMatches, movie.director());
-        return directorMatches.size() == 1 ? directorMatches.get(0) : null;
+        if (directorMatches.size() == 1) {
+            return directorMatches.get(0);
+        }
+        return directorMatches.size() > 1 ? matchByGenreAndRuntime(directorMatches, movie) : null;
+    }
+
+    /** Accepts one duplicate only when its animation type, genre, and runtime agree with the catalog. */
+    private PosterMatch matchByGenreAndRuntime(List<PosterMatch> candidates, Movie movie)
+            throws IOException, InterruptedException {
+        List<PosterMatch> plausible = new ArrayList<>();
+        boolean catalogAnimated = movie.genres().stream().anyMatch(genre -> sameText(genre, "Animation"));
+        for (PosterMatch candidate : candidates) {
+            HttpRequest request = HttpRequest.newBuilder(creditsUri.resolve(candidate.tmdbId() + "?language=en-US"))
+                    .timeout(Duration.ofSeconds(8))
+                    .header("Authorization", "Bearer " + accessToken).GET().build();
+            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                throw new IOException("TMDB movie details request failed: " + response.statusCode());
+            }
+            Object parsed = new JsonReader(response.body()).readValue();
+            if (!(parsed instanceof Map<?, ?> details)
+                    || !(details.get("runtime") instanceof Number runtime)
+                    || !(details.get("genres") instanceof List<?> genres)
+                    || Math.abs((long) movie.runtimeMinutes() - runtime.longValue()) > 10) {
+                continue;
+            }
+            boolean candidateAnimated = genres.stream().anyMatch(genre ->
+                    genre instanceof Map<?, ?> item && item.get("name") instanceof String name
+                            && sameText(name, "Animation"));
+            boolean sharedGenre = genres.stream().anyMatch(genre ->
+                    genre instanceof Map<?, ?> item && item.get("name") instanceof String name
+                            && movie.genres().stream().anyMatch(local -> sameText(local, name)));
+            if (catalogAnimated == candidateAnimated && sharedGenre) {
+                plausible.add(candidate);
+            }
+        }
+        return plausible.size() == 1 ? plausible.get(0) : null;
     }
 
     /** Checks credits for a director match, leaving multiple matches unresolved. */

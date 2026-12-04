@@ -1,4 +1,4 @@
-// AI-generated code
+// This file contains AI-generated code.
 package movies;
 
 import com.sun.net.httpserver.HttpExchange;
@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** Checks US release priority, catalog overrides, and resumable updates. */
@@ -35,6 +36,7 @@ public final class UsCertificationTest {
                 + "six,Limited,1900,Test Director,A,100,Drama,7.0,1000\n");
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         AtomicInteger requests = new AtomicInteger();
+        AtomicBoolean unmatchedNowAvailable = new AtomicBoolean();
         server.createContext("/search/movie", exchange -> {
             requests.incrementAndGet();
             String query = exchange.getRequestURI().getRawQuery();
@@ -45,6 +47,7 @@ public final class UsCertificationTest {
                 case "Physical" -> 3;
                 case "Conflict" -> 4;
                 case "Limited" -> 6;
+                case "Unmatched" -> unmatchedNowAvailable.get() ? 5 : 0;
                 default -> 0;
             };
             String result = id == 0 ? "" : "{\"id\":" + id + ",\"title\":\"" + title
@@ -64,6 +67,7 @@ public final class UsCertificationTest {
                 case 2 -> release(4, "R") + "," + release(5, "PG");
                 case 3 -> release(5, "PG");
                 case 6 -> release(2, "PG") + "," + release(4, "R");
+                case 5 -> release(3, "PG");
                 default -> release(3, "PG-13") + "," + release(3, "R");
             };
             send(exchange, "{\"results\":[{\"iso_3166_1\":\"US\",\"release_dates\":["
@@ -102,6 +106,12 @@ public final class UsCertificationTest {
             EnrichCatalog.update(original.movies(), UsCertificationStore.load(
                     directory.resolve("us_certifications.csv")), tmdb, new PrintStream(log));
             check(requests.get() == previousRequests, "second run resumes without repeated requests");
+            unmatchedNowAvailable.set(true);
+            EnrichCatalog.update(original.movies(), UsCertificationStore.load(
+                    directory.resolve("us_certifications.csv")), tmdb, new PrintStream(log), true);
+            check(requests.get() > previousRequests, "retry option revisits unmatched movies");
+            check(MovieCatalog.load(catalogPath).get("five").certificate().equals("PG"),
+                    "a newly matched movie gains its US rating without changing the source catalog");
             System.out.println("All US certification checks passed.");
         } finally {
             server.stop(0);
